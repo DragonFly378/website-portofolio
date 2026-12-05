@@ -27,7 +27,7 @@ async function upload(path, formData) {
   const data = await res.json().catch(() => null);
 
   if (!res.ok) {
-    if (res.status === 413) throw new Error(data?.error || "File terlalu besar (maks 10 MB).");
+    if (res.status === 413) throw new Error(data?.error || "File terlalu besar.");
     throw new Error(data?.error || `Upload gagal (${res.status})`);
   }
 

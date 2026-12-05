@@ -40,16 +40,16 @@ const SECONDARY_BUTTON_CLASS =
   "transition-colors duration-300 disabled:opacity-50";
 const ERROR_CLASS = "text-blog-ink text-sm border-l-2 border-red pl-3";
 
-// Must match the backend's upload rules (POST /api/uploads).
+// Backend (POST /api/uploads) accepts up to 10 MB; the editor keeps uploads to 5 MB.
 const ACCEPTED_IMAGE_TYPES = ["image/jpeg", "image/png", "image/webp"];
-const MAX_UPLOAD_BYTES = 10 * 1024 * 1024;
+const MAX_UPLOAD_BYTES = 5 * 1024 * 1024;
 
 function imageFileError(file) {
   if (!ACCEPTED_IMAGE_TYPES.includes(file.type)) {
     return `${file.name}: format tidak didukung (pakai JPG, PNG, atau WebP).`;
   }
   if (file.size > MAX_UPLOAD_BYTES) {
-    return `${file.name}: file terlalu besar (maks 10 MB).`;
+    return `${file.name}: file terlalu besar (maks 5 MB).`;
   }
   return null;
 }
