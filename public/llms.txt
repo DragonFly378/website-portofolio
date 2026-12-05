@@ -15,4 +15,5 @@ Personal portfolio and blog. The portfolio showcases UI/UX and frontend case stu
 
 ## Recent blog posts
 
+- [KANGEN MASA SMP (Part 1)](https://hafizhb.com/blog/kangen-masa-smp-part-1): Manifestasi ingatan kecil di bangku SMP, akan bercerita dengan seksama dan dalam beberapa part, enjoy!
 - [The Three Pillars of a Healthy Lifestyle](https://hafizhb.com/blog/the-three-pillars-of-a-healthy-lifestyle): Talk about 3 facts about your life more healthy
