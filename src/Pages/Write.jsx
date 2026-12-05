@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
-import Layout from "../Layout/Layout";
+import BlogLayout from "../Layout/BlogLayout";
 import SEO from "../Components/SEO";
 import MarkdownRenderer from "../Components/MarkdownRenderer";
 import { api } from "../lib/api";
@@ -27,6 +27,18 @@ const TOOLBAR_ITEMS = [
   { type: "ul", icon: faListUl, label: "Bullet list" },
   { type: "ol", icon: faListOl, label: "Numbered list" },
 ];
+
+// Same quiet palette as /blog (blog-* tokens follow the light/dark toggle).
+const INPUT_CLASS =
+  "bg-transparent border border-blog-hairline rounded-lg px-4 py-2 text-blog-ink " +
+  "placeholder:text-blog-muted focus:outline-none focus:border-blog-muted transition-colors duration-300";
+const PRIMARY_BUTTON_CLASS =
+  "bg-blog-accent hover:opacity-90 text-blog-bg px-5 py-2 rounded-full font-semibold text-sm " +
+  "transition-opacity duration-300 disabled:opacity-50";
+const SECONDARY_BUTTON_CLASS =
+  "border border-blog-hairline hover:border-blog-muted text-blog-ink px-5 py-2 rounded-full text-sm " +
+  "transition-colors duration-300 disabled:opacity-50";
+const ERROR_CLASS = "text-blog-ink text-sm border-l-2 border-red pl-3";
 
 const emptyForm = {
   id: null,
@@ -245,24 +257,23 @@ const Write = React.memo(() => {
 
   if (authed === null) {
     return (
-      <Layout>
-        <div className="flex items-center justify-center min-h-screen">
-          <div className="w-10 h-10 border-4 border-orange border-t-transparent rounded-full animate-spin"></div>
+      <BlogLayout>
+        <div className="flex items-center justify-center min-h-[70vh]">
+          <div className="w-8 h-8 border-2 border-blog-accent border-t-transparent rounded-full animate-spin"></div>
         </div>
-      </Layout>
+      </BlogLayout>
     );
   }
 
   if (!authed) {
     return (
-      <Layout>
+      <BlogLayout>
         <SEO title="Write" path="/write" noindex />
         <div className="flex items-center justify-center min-h-[70vh] px-6">
-          <form
-            onSubmit={handleLogin}
-            className="bg-dark-blue/30 border border-orange/20 rounded-2xl p-8 w-full max-w-sm flex flex-col gap-y-4"
-          >
-            <h1 className="text-orange text-2xl font-rodetta text-center">Write</h1>
+          <form onSubmit={handleLogin} className="w-full max-w-xs flex flex-col gap-y-4">
+            <h1 className="font-serif text-blog-ink text-3xl font-semibold text-center mb-2">
+              Write
+            </h1>
             <input
               type="password"
               value={password}
@@ -270,39 +281,25 @@ const Write = React.memo(() => {
               placeholder="Password"
               aria-label="Password"
               autoFocus
-              className="bg-dark-blue border border-orange/30 rounded-lg px-4 py-2 text-light-blue
-                         focus:outline-none focus:border-orange transition-colors duration-300"
+              className={INPUT_CLASS}
             />
-            {loginError && <p className="text-red text-sm">{loginError}</p>}
-            <button
-              type="submit"
-              className="bg-orange hover:bg-orange/90 text-dark-blue font-semibold py-2 rounded-full transition-all duration-300"
-            >
+            {loginError && <p className={ERROR_CLASS}>{loginError}</p>}
+            <button type="submit" className={PRIMARY_BUTTON_CLASS}>
               Masuk
             </button>
           </form>
         </div>
-      </Layout>
+      </BlogLayout>
     );
   }
 
   return (
-    <Layout>
+    <BlogLayout>
       <SEO title="Write" path="/write" noindex />
-      <section className="write-section w-11/12 xl:w-10/12 mx-auto my-8 lg:my-12">
-        <div className="flex items-center justify-between mb-8">
-          <h1 className="text-orange text-2xl lg:text-3xl font-rodetta">Write</h1>
-          <button
-            onClick={handleLogout}
-            className="text-light-blue hover:text-orange text-sm transition-colors duration-300"
-          >
-            Logout
-          </button>
-        </div>
-
-        <div className="grid grid-cols-1 lg:grid-cols-[260px_1fr] gap-8">
+      <section className="write-section w-11/12 xl:w-9/12 max-w-[1100px] mx-auto py-10 lg:py-14">
+        <div className="grid grid-cols-1 lg:grid-cols-[220px_1fr] gap-10 lg:gap-14">
           {/* Sidebar: article list */}
-          <div className="flex flex-col gap-y-3">
+          <aside className="flex flex-col">
             <button
               onClick={() => {
                 setForm(emptyForm);
@@ -310,106 +307,107 @@ const Write = React.memo(() => {
                 setSuccessMessage("");
                 setTab("write");
               }}
-              className="bg-orange/10 hover:bg-orange text-light-blue hover:text-dark-blue
-                         border-2 border-orange px-4 py-2 rounded-full font-semibold text-sm
-                         transition-all duration-300"
+              className={`${SECONDARY_BUTTON_CLASS} w-full`}
             >
               + New Article
             </button>
 
-            <div className="flex flex-col gap-y-2 mt-2">
+            <p className="text-blog-muted text-xs uppercase tracking-wider mt-8 mb-2">
+              Articles
+            </p>
+            <div className="flex flex-col divide-y divide-blog-hairline border-y border-blog-hairline">
               {articles.map((a) => (
                 <button
                   key={a.id}
                   onClick={() => loadArticle(a.id)}
-                  className={`text-left px-4 py-3 rounded-xl border transition-all duration-300 ${
-                    form.id === a.id
-                      ? "border-orange bg-orange/10"
-                      : "border-orange/10 hover:border-orange/40"
-                  }`}
+                  className="group text-left py-3 flex flex-col gap-y-0.5"
                 >
-                  <span className="block text-light-blue text-sm truncate">{a.title}</span>
                   <span
-                    className={`text-xs ${
-                      a.status === "published" ? "text-orange" : "text-light-blue/50"
+                    className={`text-sm truncate transition-colors duration-300 ${
+                      form.id === a.id
+                        ? "text-blog-accent"
+                        : "text-blog-ink group-hover:text-blog-accent"
                     }`}
                   >
-                    {a.status}
+                    {a.title}
+                  </span>
+                  <span className="text-xs text-blog-muted">
+                    {a.status === "published" ? "Published" : "Draft"}
                   </span>
                 </button>
               ))}
               {articles.length === 0 && (
-                <p className="text-light-blue/50 text-sm italic px-1">Belum ada artikel.</p>
+                <p className="text-blog-muted text-sm italic py-3">Belum ada artikel.</p>
               )}
             </div>
-          </div>
 
-          {/* Form */}
-          <div className="flex flex-col gap-y-4">
+            <button
+              onClick={handleLogout}
+              className="text-blog-muted hover:text-blog-ink text-sm text-left mt-6 transition-colors duration-300"
+            >
+              Logout
+            </button>
+          </aside>
+
+          {/* Editor */}
+          <div className="flex flex-col min-w-0">
             <input
               value={form.title}
               onChange={handleField("title")}
               placeholder="Judul artikel"
-              className="bg-dark-blue/30 border border-orange/20 rounded-lg px-4 py-3
-                         text-light-blue text-xl font-rodetta focus:outline-none focus:border-orange
-                         transition-colors duration-300"
+              aria-label="Judul artikel"
+              className="bg-transparent font-serif text-blog-ink text-3xl lg:text-4xl font-semibold
+                         leading-snug placeholder:text-blog-muted focus:outline-none"
             />
 
             <textarea
               value={form.excerpt}
               onChange={handleField("excerpt")}
               placeholder="Excerpt — ringkasan 1-2 kalimat"
+              aria-label="Excerpt"
               rows={2}
-              className="bg-dark-blue/30 border border-orange/20 rounded-lg px-4 py-3
-                         text-light-blue resize-none focus:outline-none focus:border-orange
-                         transition-colors duration-300"
+              className="bg-transparent text-blog-ink-soft text-base lg:text-lg leading-7 mt-3 resize-none
+                         placeholder:text-blog-muted focus:outline-none"
             />
 
-            <div className="flex flex-col sm:flex-row gap-4">
+            <div className="flex flex-col sm:flex-row gap-4 mt-4">
               <input
                 value={form.cover_url}
                 onChange={handleField("cover_url")}
                 placeholder="Cover image URL (opsional)"
-                className="flex-1 bg-dark-blue/30 border border-orange/20 rounded-lg px-4 py-2
-                           text-light-blue text-sm focus:outline-none focus:border-orange
-                           transition-colors duration-300"
+                aria-label="Cover image URL"
+                className={`${INPUT_CLASS} flex-1 text-sm`}
               />
               <input
                 value={form.tagsText}
                 onChange={handleField("tagsText")}
                 placeholder="Tags, pisahkan dengan koma"
-                className="flex-1 bg-dark-blue/30 border border-orange/20 rounded-lg px-4 py-2
-                           text-light-blue text-sm focus:outline-none focus:border-orange
-                           transition-colors duration-300"
+                aria-label="Tags"
+                className={`${INPUT_CLASS} flex-1 text-sm`}
               />
             </div>
 
-            <div className="flex gap-2">
-              <button
-                onClick={() => setTab("write")}
-                className={`px-4 py-1.5 rounded-full text-sm transition-all duration-300 ${
-                  tab === "write"
-                    ? "bg-orange text-dark-blue font-semibold"
-                    : "text-light-blue/70 border border-orange/20"
-                }`}
-              >
-                Write
-              </button>
-              <button
-                onClick={() => setTab("preview")}
-                className={`px-4 py-1.5 rounded-full text-sm transition-all duration-300 ${
-                  tab === "preview"
-                    ? "bg-orange text-dark-blue font-semibold"
-                    : "text-light-blue/70 border border-orange/20"
-                }`}
-              >
-                Preview
-              </button>
+            <div className="h-px bg-blog-hairline my-8"></div>
+
+            <div className="flex gap-6 text-sm mb-4">
+              {["write", "preview"].map((t) => (
+                <button
+                  key={t}
+                  onClick={() => setTab(t)}
+                  className={`capitalize pb-1 border-b-2 transition-colors duration-300 ${
+                    tab === t
+                      ? "text-blog-ink border-blog-accent"
+                      : "text-blog-muted border-transparent hover:text-blog-ink"
+                  }`}
+                >
+                  {t}
+                </button>
+              ))}
             </div>
 
             {tab === "write" ? (
-              <div className="flex flex-col">
-                <div className="flex flex-wrap gap-1 bg-dark-blue/30 border border-orange/20 border-b-0 rounded-t-lg px-2 py-2">
+              <div className="flex flex-col border border-blog-hairline rounded-lg focus-within:border-blog-muted transition-colors duration-300">
+                <div className="flex flex-wrap gap-1 border-b border-blog-hairline px-2 py-1.5">
                   {TOOLBAR_ITEMS.map((item) => (
                     <button
                       key={item.type}
@@ -417,8 +415,8 @@ const Write = React.memo(() => {
                       title={item.label}
                       aria-label={item.label}
                       onClick={() => applyMarkdown(item.type)}
-                      className="w-8 h-8 flex items-center justify-center rounded-md text-light-blue/70
-                                 hover:text-orange hover:bg-orange/10 transition-colors duration-300"
+                      className="w-8 h-8 flex items-center justify-center rounded-md text-blog-muted
+                                 hover:text-blog-ink hover:bg-blog-hairline transition-colors duration-300"
                     >
                       <FontAwesomeIcon icon={item.icon} className="text-sm" />
                     </button>
@@ -429,50 +427,46 @@ const Write = React.memo(() => {
                   value={form.content}
                   onChange={handleField("content")}
                   placeholder="Tulis dengan Markdown..."
-                  rows={18}
-                  className="bg-dark-blue/30 border border-orange/20 rounded-b-lg px-4 py-3
-                             text-light-blue font-mono text-sm leading-6 resize-y
-                             focus:outline-none focus:border-orange transition-colors duration-300"
+                  aria-label="Konten"
+                  rows={20}
+                  className="bg-transparent px-4 py-3 text-blog-ink font-mono text-sm leading-7 resize-y
+                             placeholder:text-blog-muted focus:outline-none"
                 />
               </div>
             ) : (
-              <div className="bg-dark-blue/30 border border-orange/20 rounded-lg px-6 py-4 min-h-[300px]">
+              <div className="min-h-[300px]">
                 {form.content ? (
                   <MarkdownRenderer content={form.content} />
                 ) : (
-                  <p className="text-light-blue/50 italic">Belum ada konten buat di-preview.</p>
+                  <p className="text-blog-muted italic">Belum ada konten buat di-preview.</p>
                 )}
               </div>
             )}
 
-            {formError && <p className="text-red text-sm">{formError}</p>}
+            {formError && <p className={`${ERROR_CLASS} mt-4`}>{formError}</p>}
             {successMessage && (
-              <p className="text-orange text-sm font-semibold">{successMessage}</p>
+              <p className="text-blog-accent text-sm font-semibold mt-4">{successMessage}</p>
             )}
 
-            <div className="flex flex-wrap items-center gap-4 mt-2">
+            <div className="flex flex-wrap items-center gap-3 mt-6">
               <button
                 disabled={saving}
                 onClick={() => handleSave("draft")}
-                className="border-2 border-orange text-light-blue hover:bg-orange hover:text-dark-blue
-                           px-6 py-2.5 rounded-full font-semibold text-sm transition-all duration-300
-                           disabled:opacity-50"
+                className={SECONDARY_BUTTON_CLASS}
               >
                 Save Draft
               </button>
               <button
                 disabled={saving}
                 onClick={() => handleSave("published")}
-                className="bg-orange hover:bg-orange/90 text-dark-blue
-                           px-6 py-2.5 rounded-full font-semibold text-sm transition-all duration-300
-                           disabled:opacity-50"
+                className={PRIMARY_BUTTON_CLASS}
               >
                 {form.status === "published" ? "Update Published" : "Publish"}
               </button>
               {form.id && (
                 <button
                   onClick={handleDelete}
-                  className="text-red hover:underline text-sm ml-auto"
+                  className="text-blog-muted hover:text-red text-sm ml-auto transition-colors duration-300"
                 >
                   Delete
                 </button>
@@ -481,7 +475,7 @@ const Write = React.memo(() => {
           </div>
         </div>
       </section>
-    </Layout>
+    </BlogLayout>
   );
 });
 
