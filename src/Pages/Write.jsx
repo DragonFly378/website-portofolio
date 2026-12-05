@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useRef, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import BlogLayout from "../Layout/BlogLayout";
 import SEO from "../Components/SEO";
 import MarkdownRenderer from "../Components/MarkdownRenderer";
@@ -57,6 +57,20 @@ function imageFileError(file) {
 // "Foto [final].jpg" → "Foto final": file name without extension, safe inside ![...]
 function altFromFileName(name) {
   return name.replace(/\.[^.]+$/, "").replace(/[[\]]/g, "").trim() || "gambar";
+}
+
+// Every ![alt](url) in the Markdown, with its position so the editor can jump to it.
+// Placeholders written while an upload runs have a url starting with "uploading-".
+const MARKDOWN_IMAGE = /!\[([^\]]*)\]\(([^)\s]+)\)/g;
+
+function imagesInContent(content) {
+  return Array.from(content.matchAll(MARKDOWN_IMAGE), (match) => ({
+    alt: match[1],
+    url: match[2],
+    start: match.index,
+    end: match.index + match[0].length,
+    uploading: match[2].startsWith("uploading-"),
+  }));
 }
 
 function imageFilesFrom(fileList) {
@@ -417,6 +431,19 @@ const Write = React.memo(() => {
     [form.id]
   );
 
+  const contentImages = useMemo(() => imagesInContent(form.content), [form.content]);
+
+  // Select an image's Markdown in the editor and bring it into view.
+  const jumpToImage = useCallback((image) => {
+    const textarea = contentRef.current;
+    if (!textarea) return;
+    textarea.focus();
+    textarea.setSelectionRange(image.start, image.end);
+    // Blur + focus makes browsers scroll the selection into view.
+    textarea.blur();
+    textarea.focus();
+  }, []);
+
   const handleDelete = useCallback(async () => {
     if (!form.id) return;
     if (!window.confirm(`Hapus "${form.title}"? Tidak bisa dibatalkan.`)) return;
@@ -493,7 +520,8 @@ const Write = React.memo(() => {
                 <button
                   key={a.id}
                   onClick={() => loadArticle(a.id)}
-                  className="group text-left py-3 flex flex-col gap-y-0.5"
+                  className="group text-left py-3 flex flex-col gap-y-0.5 rounded-sm
+                             focus:outline-none focus-visible:ring-1 focus-visible:ring-blog-accent"
                 >
                   <span
                     className={`text-sm truncate transition-colors duration-300 ${
@@ -654,6 +682,45 @@ const Write = React.memo(() => {
                       : "Drag & drop atau paste gambar"}
                   </span>
                 </div>
+                {contentImages.length > 0 && (
+                  <div className="border-b border-blog-hairline px-4 py-3">
+                    <p className="text-xs text-blog-muted mb-2">
+                      Gambar di tulisan ini ({contentImages.length}) · klik buat loncat ke posisinya
+                    </p>
+                    <div className="flex gap-3 overflow-x-auto pb-1">
+                      {contentImages.map((image) => (
+                        <button
+                          key={`${image.start}-${image.url}`}
+                          type="button"
+                          onClick={() => jumpToImage(image)}
+                          title={image.alt || image.url}
+                          className="group flex-shrink-0 w-28 text-left"
+                        >
+                          <div
+                            className="w-28 h-20 rounded-md overflow-hidden border border-blog-hairline
+                                       group-hover:border-blog-accent transition-colors duration-300
+                                       flex items-center justify-center bg-blog-hairline"
+                          >
+                            {image.uploading ? (
+                              <div className="w-5 h-5 border-2 border-blog-accent border-t-transparent rounded-full animate-spin"></div>
+                            ) : (
+                              <img
+                                src={image.url}
+                                alt={image.alt}
+                                loading="lazy"
+                                className="w-full h-full object-cover"
+                              />
+                            )}
+                          </div>
+                          <span className="block text-xs text-blog-muted group-hover:text-blog-ink truncate mt-1 transition-colors duration-300">
+                            {image.uploading ? "Uploading…" : image.alt || "tanpa alt"}
+                          </span>
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
                 <textarea
                   ref={contentRef}
                   value={form.content}
