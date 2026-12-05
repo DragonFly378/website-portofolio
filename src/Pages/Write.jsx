@@ -23,7 +23,7 @@ const TOOLBAR_ITEMS = [
   { type: "quote", icon: faQuoteLeft, label: "Quote" },
   { type: "code", icon: faCode, label: "Code" },
   { type: "link", icon: faLink, label: "Link" },
-  { type: "image", icon: faImage, label: "Image" },
+  { type: "image", icon: faImage, label: "Upload gambar" },
   { type: "ul", icon: faListUl, label: "Bullet list" },
   { type: "ol", icon: faListOl, label: "Numbered list" },
 ];
@@ -39,6 +39,29 @@ const SECONDARY_BUTTON_CLASS =
   "border border-blog-hairline hover:border-blog-muted text-blog-ink px-5 py-2 rounded-full text-sm " +
   "transition-colors duration-300 disabled:opacity-50";
 const ERROR_CLASS = "text-blog-ink text-sm border-l-2 border-red pl-3";
+
+// Must match the backend's upload rules (POST /api/uploads).
+const ACCEPTED_IMAGE_TYPES = ["image/jpeg", "image/png", "image/webp"];
+const MAX_UPLOAD_BYTES = 10 * 1024 * 1024;
+
+function imageFileError(file) {
+  if (!ACCEPTED_IMAGE_TYPES.includes(file.type)) {
+    return `${file.name}: format tidak didukung (pakai JPG, PNG, atau WebP).`;
+  }
+  if (file.size > MAX_UPLOAD_BYTES) {
+    return `${file.name}: file terlalu besar (maks 10 MB).`;
+  }
+  return null;
+}
+
+// "Foto [final].jpg" → "Foto final": file name without extension, safe inside ![...]
+function altFromFileName(name) {
+  return name.replace(/\.[^.]+$/, "").replace(/[[\]]/g, "").trim() || "gambar";
+}
+
+function imageFilesFrom(fileList) {
+  return Array.from(fileList || []).filter((file) => file.type.startsWith("image/"));
+}
 
 const emptyForm = {
   id: null,
@@ -63,6 +86,16 @@ const Write = React.memo(() => {
   const [successMessage, setSuccessMessage] = useState("");
   const successTimeoutRef = useRef(null);
   const contentRef = useRef(null);
+
+  const [uploadingCount, setUploadingCount] = useState(0);
+  const [coverUploading, setCoverUploading] = useState(false);
+  const [dragActive, setDragActive] = useState(false);
+  const imageInputRef = useRef(null);
+  const coverInputRef = useRef(null);
+  const uploadSeqRef = useRef(0);
+  // Bumped whenever a different article is opened, so an upload that finishes
+  // late never writes into the wrong article.
+  const editSessionRef = useRef(0);
 
   const refreshArticles = useCallback(() => {
     api.listAdminArticles().then(setArticles).catch(() => {});
@@ -98,6 +131,7 @@ const Write = React.memo(() => {
 
   const handleLogout = useCallback(async () => {
     await api.logout().catch(() => {});
+    editSessionRef.current += 1;
     setAuthed(false);
     setArticles([]);
     setForm(emptyForm);
@@ -105,6 +139,7 @@ const Write = React.memo(() => {
 
   const loadArticle = useCallback(async (id) => {
     const data = await api.getAdminArticle(id);
+    editSessionRef.current += 1;
     setForm({
       id: data.id,
       title: data.title,
@@ -127,6 +162,11 @@ const Write = React.memo(() => {
     async (status) => {
       setFormError("");
       setSuccessMessage("");
+
+      if (uploadingCount > 0 || coverUploading) {
+        setFormError("Tunggu upload gambar selesai dulu.");
+        return;
+      }
 
       if (!form.title || !form.excerpt || !form.content) {
         setFormError("Judul, excerpt, dan konten wajib diisi.");
@@ -163,7 +203,7 @@ const Write = React.memo(() => {
         setSaving(false);
       }
     },
-    [form, refreshArticles]
+    [form, refreshArticles, uploadingCount, coverUploading]
   );
 
   const applyMarkdown = useCallback((type) => {
@@ -218,11 +258,6 @@ const Write = React.memo(() => {
         place(`[${label}](url)`, label.length + 3, 3);
         break;
       }
-      case "image": {
-        const label = selected || "alt text";
-        place(`![${label}](url)`, label.length + 4, 3);
-        break;
-      }
       case "ul": {
         const label = selected || "poin";
         place(`- ${label}`, 2, label.length);
@@ -246,11 +281,148 @@ const Write = React.memo(() => {
     });
   }, []);
 
+  // Puts a placeholder per file at the cursor right away, then swaps each one
+  // for ![alt](url) as its upload finishes (or removes it if the upload fails).
+  const uploadContentImages = useCallback(
+    async (files) => {
+      const textarea = contentRef.current;
+      if (!textarea || files.length === 0) return;
+
+      setFormError("");
+      const errors = [];
+      const valid = files.filter((file) => {
+        const error = imageFileError(file);
+        if (error) errors.push(error);
+        return !error;
+      });
+      if (errors.length) setFormError(errors.join(" "));
+      if (valid.length === 0) return;
+
+      const jobs = valid.map((file) => {
+        uploadSeqRef.current += 1;
+        return {
+          file,
+          alt: altFromFileName(file.name),
+          placeholder: `![Uploading ${altFromFileName(file.name)}…](uploading-${uploadSeqRef.current})`,
+        };
+      });
+
+      // Images are block-level: keep them on their own paragraph.
+      const { selectionStart, selectionEnd, value } = textarea;
+      const before = value.slice(0, selectionStart);
+      const after = value.slice(selectionEnd);
+      const lead = before && !before.endsWith("\n\n") ? (before.endsWith("\n") ? "\n" : "\n\n") : "";
+      const trail = after && !after.startsWith("\n\n") ? (after.startsWith("\n") ? "\n" : "\n\n") : "";
+      const block = jobs.map((job) => job.placeholder).join("\n\n");
+      setForm((prev) => ({ ...prev, content: before + lead + block + trail + after }));
+
+      const caret = before.length + lead.length + block.length;
+      requestAnimationFrame(() => {
+        textarea.focus();
+        textarea.setSelectionRange(caret, caret);
+      });
+
+      const session = editSessionRef.current;
+      const articleId = form.id;
+      setUploadingCount((n) => n + jobs.length);
+
+      await Promise.all(
+        jobs.map(async (job) => {
+          try {
+            const { url } = await api.uploadImage(job.file, articleId);
+            if (session !== editSessionRef.current) return;
+            setForm((prev) => ({
+              ...prev,
+              // Function form: a "$" in the file name must not act as a replace pattern.
+              content: prev.content.replace(job.placeholder, () => `![${job.alt}](${url})`),
+            }));
+          } catch (err) {
+            if (session !== editSessionRef.current) return;
+            setForm((prev) => ({ ...prev, content: prev.content.replace(job.placeholder, "") }));
+            setFormError((prev) => [prev, `${job.file.name}: ${err.message}`].filter(Boolean).join(" "));
+          } finally {
+            setUploadingCount((n) => n - 1);
+          }
+        })
+      );
+    },
+    [form.id]
+  );
+
+  const handleImagePicked = useCallback(
+    (e) => {
+      const files = Array.from(e.target.files || []);
+      e.target.value = ""; // allow picking the same file again
+      uploadContentImages(files);
+    },
+    [uploadContentImages]
+  );
+
+  const handleContentPaste = useCallback(
+    (e) => {
+      const files = imageFilesFrom(e.clipboardData?.files);
+      if (files.length === 0) return; // plain text paste stays as is
+      e.preventDefault();
+      uploadContentImages(files);
+    },
+    [uploadContentImages]
+  );
+
+  const handleContentDragOver = useCallback((e) => {
+    if (!Array.from(e.dataTransfer?.types || []).includes("Files")) return;
+    e.preventDefault();
+    e.dataTransfer.dropEffect = "copy";
+    setDragActive(true);
+  }, []);
+
+  const handleContentDragLeave = useCallback(() => setDragActive(false), []);
+
+  const handleContentDrop = useCallback(
+    (e) => {
+      setDragActive(false);
+      const files = imageFilesFrom(e.dataTransfer?.files);
+      if (files.length === 0) return;
+      e.preventDefault();
+      uploadContentImages(files);
+    },
+    [uploadContentImages]
+  );
+
+  const handleCoverPicked = useCallback(
+    async (e) => {
+      const file = e.target.files?.[0];
+      e.target.value = "";
+      if (!file) return;
+
+      setFormError("");
+      const error = imageFileError(file);
+      if (error) {
+        setFormError(error);
+        return;
+      }
+
+      const session = editSessionRef.current;
+      setCoverUploading(true);
+      try {
+        const { url } = await api.uploadImage(file, form.id);
+        if (session === editSessionRef.current) {
+          setForm((prev) => ({ ...prev, cover_url: url }));
+        }
+      } catch (err) {
+        if (session === editSessionRef.current) setFormError(`Cover: ${err.message}`);
+      } finally {
+        setCoverUploading(false);
+      }
+    },
+    [form.id]
+  );
+
   const handleDelete = useCallback(async () => {
     if (!form.id) return;
     if (!window.confirm(`Hapus "${form.title}"? Tidak bisa dibatalkan.`)) return;
 
     await api.deleteArticle(form.id);
+    editSessionRef.current += 1;
     setForm(emptyForm);
     refreshArticles();
   }, [form.id, form.title, refreshArticles]);
@@ -302,6 +474,7 @@ const Write = React.memo(() => {
           <aside className="flex flex-col">
             <button
               onClick={() => {
+                editSessionRef.current += 1;
                 setForm(emptyForm);
                 setFormError("");
                 setSuccessMessage("");
@@ -371,13 +544,31 @@ const Write = React.memo(() => {
             />
 
             <div className="flex flex-col sm:flex-row gap-4 mt-4">
-              <input
-                value={form.cover_url}
-                onChange={handleField("cover_url")}
-                placeholder="Cover image URL (opsional)"
-                aria-label="Cover image URL"
-                className={`${INPUT_CLASS} flex-1 text-sm`}
-              />
+              <div className="flex-1 flex gap-2 min-w-0">
+                <input
+                  value={form.cover_url}
+                  onChange={handleField("cover_url")}
+                  placeholder="Cover image URL (opsional)"
+                  aria-label="Cover image URL"
+                  className={`${INPUT_CLASS} flex-1 min-w-0 text-sm`}
+                />
+                <button
+                  type="button"
+                  onClick={() => coverInputRef.current?.click()}
+                  disabled={coverUploading}
+                  className="border border-blog-hairline hover:border-blog-muted text-blog-ink px-4 rounded-lg
+                             text-sm whitespace-nowrap transition-colors duration-300 disabled:opacity-50"
+                >
+                  {coverUploading ? "Uploading…" : "Upload"}
+                </button>
+                <input
+                  ref={coverInputRef}
+                  type="file"
+                  accept={ACCEPTED_IMAGE_TYPES.join(",")}
+                  onChange={handleCoverPicked}
+                  className="hidden"
+                />
+              </div>
               <input
                 value={form.tagsText}
                 onChange={handleField("tagsText")}
@@ -386,6 +577,24 @@ const Write = React.memo(() => {
                 className={`${INPUT_CLASS} flex-1 text-sm`}
               />
             </div>
+
+            {form.cover_url && (
+              <div className="flex items-center gap-3 mt-3">
+                <img
+                  src={form.cover_url}
+                  alt="Cover preview"
+                  loading="lazy"
+                  className="w-24 h-16 object-cover rounded-md border border-blog-hairline"
+                />
+                <button
+                  type="button"
+                  onClick={() => setForm((prev) => ({ ...prev, cover_url: "" }))}
+                  className="text-blog-muted hover:text-blog-ink text-sm transition-colors duration-300"
+                >
+                  Hapus cover
+                </button>
+              </div>
+            )}
 
             <div className="h-px bg-blog-hairline my-8"></div>
 
@@ -406,26 +615,53 @@ const Write = React.memo(() => {
             </div>
 
             {tab === "write" ? (
-              <div className="flex flex-col border border-blog-hairline rounded-lg focus-within:border-blog-muted transition-colors duration-300">
-                <div className="flex flex-wrap gap-1 border-b border-blog-hairline px-2 py-1.5">
+              <div
+                className={`flex flex-col border rounded-lg transition-colors duration-300 ${
+                  dragActive
+                    ? "border-blog-accent border-dashed"
+                    : "border-blog-hairline focus-within:border-blog-muted"
+                }`}
+              >
+                <div className="flex flex-wrap items-center gap-1 border-b border-blog-hairline px-2 py-1.5">
                   {TOOLBAR_ITEMS.map((item) => (
                     <button
                       key={item.type}
                       type="button"
                       title={item.label}
                       aria-label={item.label}
-                      onClick={() => applyMarkdown(item.type)}
+                      onClick={() =>
+                        item.type === "image"
+                          ? imageInputRef.current?.click()
+                          : applyMarkdown(item.type)
+                      }
                       className="w-8 h-8 flex items-center justify-center rounded-md text-blog-muted
                                  hover:text-blog-ink hover:bg-blog-hairline transition-colors duration-300"
                     >
                       <FontAwesomeIcon icon={item.icon} className="text-sm" />
                     </button>
                   ))}
+                  <input
+                    ref={imageInputRef}
+                    type="file"
+                    accept={ACCEPTED_IMAGE_TYPES.join(",")}
+                    multiple
+                    onChange={handleImagePicked}
+                    className="hidden"
+                  />
+                  <span className="ml-auto pr-2 text-xs text-blog-muted" aria-live="polite">
+                    {uploadingCount > 0
+                      ? `Mengupload ${uploadingCount} gambar…`
+                      : "Drag & drop atau paste gambar"}
+                  </span>
                 </div>
                 <textarea
                   ref={contentRef}
                   value={form.content}
                   onChange={handleField("content")}
+                  onPaste={handleContentPaste}
+                  onDragOver={handleContentDragOver}
+                  onDragLeave={handleContentDragLeave}
+                  onDrop={handleContentDrop}
                   placeholder="Tulis dengan Markdown..."
                   aria-label="Konten"
                   rows={20}
@@ -450,14 +686,14 @@ const Write = React.memo(() => {
 
             <div className="flex flex-wrap items-center gap-3 mt-6">
               <button
-                disabled={saving}
+                disabled={saving || uploadingCount > 0 || coverUploading}
                 onClick={() => handleSave("draft")}
                 className={SECONDARY_BUTTON_CLASS}
               >
                 Save Draft
               </button>
               <button
-                disabled={saving}
+                disabled={saving || uploadingCount > 0 || coverUploading}
                 onClick={() => handleSave("published")}
                 className={PRIMARY_BUTTON_CLASS}
               >

@@ -16,6 +16,24 @@ async function request(path, options = {}) {
   return data;
 }
 
+// Multipart upload: no Content-Type header, so the browser sets the boundary.
+async function upload(path, formData) {
+  const res = await fetch(`${API_URL}${path}`, {
+    method: "POST",
+    credentials: "include",
+    body: formData,
+  });
+
+  const data = await res.json().catch(() => null);
+
+  if (!res.ok) {
+    if (res.status === 413) throw new Error(data?.error || "File terlalu besar (maks 10 MB).");
+    throw new Error(data?.error || `Upload gagal (${res.status})`);
+  }
+
+  return data;
+}
+
 export const api = {
   listArticles: () => request("/articles"),
   getArticle: (slug) => request(`/articles/${slug}`),
@@ -32,4 +50,12 @@ export const api = {
   updateArticle: (id, payload) =>
     request(`/articles/${id}`, { method: "PUT", body: JSON.stringify(payload) }),
   deleteArticle: (id) => request(`/articles/${id}`, { method: "DELETE" }),
+
+  // → { id, url, width, height, size_bytes }
+  uploadImage: (file, articleId) => {
+    const formData = new FormData();
+    formData.append("file", file);
+    if (articleId) formData.append("article_id", String(articleId));
+    return upload("/uploads", formData);
+  },
 };
